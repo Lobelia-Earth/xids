@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from dask.diagnostics.progress import ProgressBar
 from typing import Callable, Union, List, Tuple, Dict, Any
 import inspect
+import sys
 from xids import utils
 
 
@@ -70,6 +71,17 @@ class IndicatorDeltaScaling:
     
 
     @staticmethod
+    def _get_procedure(indicator_func: Callable) -> dict:
+        """Specific IDS procedure of an indicator (xids.procedures.IDS_PROCEDURES), or {} for the
+        standard workflow."""
+        # The procedures belong to xids.indicators (which needs xclim): if it has not been imported,
+        # the indicator cannot have a specific procedure. This keeps xclim optional for the core.
+        if 'xids.indicators' not in sys.modules:
+            return {}
+        from xids import procedures
+        return procedures.IDS_PROCEDURES.get(indicator_func, {})
+
+    @staticmethod
     def _select_kwargs(func: Callable, kwargs: dict) -> dict:
         """Keep only the keyword arguments accepted by func."""
         params = inspect.signature(func).parameters
@@ -119,18 +131,20 @@ class IndicatorDeltaScaling:
           2. Model delta (future vs historical).
           3. Delta scaling of the reference indicator.
           4. Post-scaling adjustments, only for the indicators that need them:
-             a) Return levels: the indicator function defines the IDS procedure
-                (see indicators.get_return_levels). Steps 1-3 are applied to the ranked extremes
-                (`ids_scaled_quantity`) and the extreme value fit (`ids_after_scaling`) is applied
-                afterwards, which keeps return levels monotonic across return periods.
+             a) Indicators with a specific IDS procedure, listed in xids.procedures.IDS_PROCEDURES.
+                E.g. return levels (indicators.get_return_levels): steps 1-3 are applied to the ranked
+                extremes ('scaled_quantity') and the extreme value fit ('after_scaling') follows,
+                which keeps return levels monotonic across return periods.
              b) Physical bounds: if `bounds=(lower, upper)` is given, the adjusted indicator is clipped
                 to them (e.g. (0, 360) for a number of days per year in a 360-day calendar).
              When any adjustment applies, the returned delta is recomputed from the final indicators.
         """
 
-        # Return levels (4a): the indicator function defines what is delta-scaled and what follows scaling
-        scaled_func = getattr(indicator_func, 'ids_scaled_quantity', indicator_func)
-        after_scaling = getattr(indicator_func, 'ids_after_scaling', None)
+        # Indicators with a specific IDS procedure (see xids.procedures.IDS_PROCEDURES), e.g. return levels:
+        # the procedure defines what is delta-scaled and the adjustment that follows scaling
+        procedure = self._get_procedure(indicator_func)
+        scaled_func = procedure.get('scaled_quantity', indicator_func)
+        after_scaling = procedure.get('after_scaling')
         if after_scaling is not None:
             if correct_threshold:
                 raise ValueError("correct_threshold is not supported for return-level indicators.")

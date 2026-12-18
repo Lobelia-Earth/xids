@@ -57,7 +57,8 @@ Two adjustments can follow the delta scaling:
   period, can give non-monotonic adjusted return levels. This happens when models
   project larger deltas for short return periods than for long ones, combined with
   a rather flat observed return level curve. `indicators.get_return_levels`
-  defines its own IDS procedure, similar to Willems and Vrac (2011): (1) extract
+  follows its own IDS procedure (defined in `xids.procedures`), similar to Willems
+  and Vrac (2011): (1) extract
   the annual extremes of the observations and of the historical and future model
   runs, (2) rank them, (3) compute rank-specific deltas on the model, (4) apply
   them to the ranked observed extremes, and (5) fit the extreme value distribution
@@ -126,10 +127,42 @@ Ready-to-use indicator functions not available (or not in this form) in `xclim`:
 | `get_cooldd(tasmin, tas, tasmax, thresh)` | Cooling degree days (Spinoni et al., 2018) |
 | `get_return_levels(data, t, dist, method, mode)` | Return levels for the return periods `t` from an extreme value fit to the annual extremes. Under IDS it uses the rank-wise procedure described above. |
 
+### `xids.procedures`
+
+IDS procedures for the few indicators that cannot be delta-scaled directly. The table
+`IDS_PROCEDURES` lists them; any indicator not listed follows the standard workflow.
+For each listed indicator it gives:
+
+| Key | Description |
+|-----|-------------|
+| `'scaled_quantity'` | Function whose output is delta-scaled in place of the indicator (for return levels: `rank_extremes`, the ranked annual extremes). |
+| `'after_scaling'` | Post-scaling adjustment that turns the scaled quantity into the final indicator (for return levels: `fit_return_levels`, the extreme value fit). |
+
 ### `xids.utils`
 
 Helper functions used by the core class: `slice_data`, `unchunk_time`,
-`correct_threshold`, `get_quantile_of_value` and `apply_delta_scaling`.
+`correct_threshold`, `get_quantile_of_value`, `apply_delta_scaling`, `get_delta`
+and `apply_bounds`.
+
+### Adding indicators
+
+* **Most indicators** need nothing special: pass any function with the input
+  variable(s) as positional arguments and a `freq` keyword to `compute_indicator`,
+  for example an `xclim` index or your own function. Generally useful ones can be
+  added to `xids/indicators.py`.
+* **Indicators that the methodology treats differently** (like return levels for
+  several return periods) also need an entry in `IDS_PROCEDURES`. Write the
+  building blocks in `xids/procedures.py` and add the entry there. From your own
+  code, without changing the package:
+
+  ```python
+  from xids import procedures
+
+  procedures.IDS_PROCEDURES[my_indicator] = {
+      'scaled_quantity': my_scaled_quantity,   # delta-scaled in place of the indicator
+      'after_scaling': my_final_step,          # applied to the reference and the adjusted future
+  }
+  ```
 
 ## Installation
 
