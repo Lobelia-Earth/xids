@@ -25,6 +25,12 @@ IDS works on the **indicator** instead of the input variables:
    difference or ratio between the future and historical model indicators.
 4. Apply that delta to the observed baseline.
 
+Some indicators need an adjustment to give valid results from biased model data,
+for example a fixed threshold such as 30 ºC, or values that must stay within a
+physical range. IDS applies these
+[**indicator-specific adjustments**](#method) to the
+indicator computation itself, only where needed, instead of to the input data.
+
 The result keeps the observed climatology and adds the change projected by the
 model. The package works with any indicator function: an `xclim` index, an
 `xclim` indicator, or your own function.
@@ -67,7 +73,7 @@ tx30_fut.plot(col='realization', row='period')    # bias-adjusted TX30 per model
 * `tx30_fut`: bias-adjusted future TX30, `tx30_ref + tx30_delta`, with dimensions
   `(period, realization, lat, lon)`: the observed climatology plus each model's change.
 
-Two options matter for TX30:
+Two indicator-specific adjustments matter for TX30:
 
 * **Threshold correction** (`correct_threshold=True`). Because the model is biased, a
   fixed 30 ºC does not mean the same in the model as in the observations: a model that
@@ -87,10 +93,11 @@ The other options are explained in [Method](#method).
 
 ![Indicator Delta Scaling workflow](docs/ids_workflow.png)
 
-The workflow is summarized below. Some indicators also need their own adjustments,
-shown in the bottom row of the figure.
+The workflow is summarized below. Some indicators also need their own
+**indicator-specific adjustments**, shown in the bottom row of the figure and in the
+last column of the table.
 
-| Step | What happens | Indicator-specific options |
+| Step | What happens | Indicator-specific adjustments |
 |------|--------------|----------------------------|
 | **0. Input variables** | Observational reference data (`reference_data`), plus raw model data covering both the historical and future periods (`model_data`). | Single variable or a list/tuple of variables |
 | **1. Compute indicator** | The indicator function runs on each period, resampled at `freq`. By default the result is averaged over time. This gives `IND_ref` (observations, historical period), `IND_hist` (model, historical period) and `IND_fut` (model, each future period). | **Threshold adjustment** (`correct_threshold=True`) |
