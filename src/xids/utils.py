@@ -120,5 +120,31 @@ def apply_delta_scaling(ind_hist: xr.DataArray, # Broadcasted historical referen
             delta = (delta -1)*100
     else:
         raise ValueError("Delta mode must be '+' for additive or '*' for multiplicative scaling.")
-    
+
     return ind_fut, delta
+
+
+def get_delta(ind_ref: xr.DataArray, ind_fut: xr.DataArray, delta_mode: str = '+',
+              delta_factor_percentage: bool = True) -> xr.DataArray:
+    """Change of the adjusted future indicator with respect to the reference indicator."""
+    if delta_mode == '+':
+        return ind_fut - ind_ref
+    elif delta_mode == '*':
+        delta = ind_fut / ind_ref
+        return (delta - 1) * 100 if delta_factor_percentage else delta
+    raise ValueError("Delta mode must be '+' for additive or '*' for multiplicative scaling.")
+
+
+def apply_bounds(data: xr.DataArray, bounds: Tuple[float, float], compute: bool = True) -> xr.DataArray:
+    """Clip data to physical bounds (lower, upper); use None for an open side."""
+    lower, upper = bounds
+    if compute:
+        outside = xr.zeros_like(data, dtype=bool)
+        if lower is not None:
+            outside = outside | (data < lower)
+        if upper is not None:
+            outside = outside | (data > upper)
+        n_outside = int(outside.sum())
+        if n_outside:
+            print(f"{n_outside} values of the adjusted indicator have been clipped to the bounds {bounds}.")
+    return data.clip(min=lower, max=upper)

@@ -14,7 +14,7 @@ channels = ["conda-forge"]
 platforms = ["osx-arm64", "linux-64"]
 
 [tool.pixi.pypi-dependencies]
-indicator_delta_scaling = { path = ".", editable = true }
+xids = { path = ".", editable = true }
 
 [tool.pixi.tasks]
 
@@ -29,6 +29,7 @@ jupyter = ">=1.1.1,<2"
 xclim = ">=0.60.0,<0.61"
 nc-time-axis = ">=1.4.1,<2"
 ruff = ">=0.15.11,<0.16"
+lmoments3 = ">=1.0.8,<2"
 
 [tool.pixi.environments]
 default = ["dev"]

@@ -30,20 +30,43 @@ model. The package works with any indicator function: an `xclim` index, an
 
 ![Indicator Delta Scaling workflow](docs/ids_workflow.png)
 
-The workflow has four steps. Some indicators also need their own adjustments,
+The workflow is summarized below. Some indicators also need their own adjustments,
 shown in the bottom row of the figure.
 
 | Step | What happens | Indicator-specific options |
 |------|--------------|----------------------------|
 | **0. Input variables** | Observational reference data (`reference_data`), plus raw model data covering both the historical and future periods (`model_data`). | Single variable or a list/tuple of variables |
-| **1. Compute indicator** | The indicator function runs on each period, resampled at `freq`. By default the result is averaged over time. This gives `IND_ref` (observations, historical period), `IND_hist` (model, historical period) and `IND_fut` (model, each future period). | **Threshold adjustment** (`correct_threshold=True`); multiple return periods / extreme-value fits (`aggregation=None`) |
-| **2. Compute delta** | The climate change signal from the model: additive, `DELTA = IND_fut − IND_hist`, or multiplicative, `DELTA = IND_fut / IND_hist`. | **Delta type** (`delta_mode='+'` or `'*'`) |
+| **1. Compute indicator** | The indicator function runs on each period, resampled at `freq`. By default the result is averaged over time. This gives `IND_ref` (observations, historical period), `IND_hist` (model, historical period) and `IND_fut` (model, each future period). | **Threshold adjustment** (`correct_threshold=True`) |
+| **2. Compute delta** | The climate change signal from the model: additive, `DELTA = IND_fut − IND_hist`, or multiplicative, `DELTA = IND_fut / IND_hist`. | **Delta type** (`delta_mode='+'` or `'*'`); cap of the multiplicative factor (`delta_factor_limit`) |
 | **3. Scale observations** | Additive scaling, `IND_fut,adj = IND_ref + DELTA`, or multiplicative scaling, `IND_fut,adj = IND_ref × DELTA`. | |
-| **4. Final output** | The historical reference `IND_ref` and the adjusted future indicator `IND_fut,adj` for each future period. | **Physical bounds** (for example, cap the multiplicative factor with `delta_factor_limit`) |
+| **4. Post-scaling adjustments** | Only for the indicators that need them, applied to the adjusted indicator. | **Return levels**: extreme value fit on rank-wise scaled extremes (`indicators.get_return_levels`); **physical bounds** (`bounds=(lower, upper)`) |
+| **5. Final output** | The historical reference `IND_ref` and the adjusted future indicator `IND_fut,adj` for each future period. | |
 
 As a rule, use additive deltas (`'+'`) for unbounded quantities such as
 temperature, FWI or day counts. Use multiplicative deltas (`'*'`) for positive,
 ratio-like quantities such as precipitation amounts or wind power density.
+
+### Post-scaling adjustments
+
+Two adjustments can follow the delta scaling:
+
+* **Return levels.** Scaling return levels directly, with one delta per return
+  period, can give non-monotonic adjusted return levels. This happens when models
+  project larger deltas for short return periods than for long ones, combined with
+  a rather flat observed return level curve. `indicators.get_return_levels`
+  defines its own IDS procedure, similar to Willems and Vrac (2011): (1) extract
+  the annual extremes of the observations and of the historical and future model
+  runs, (2) rank them, (3) compute rank-specific deltas on the model, (4) apply
+  them to the ranked observed extremes, and (5) fit the extreme value distribution
+  to the scaled series. The result is always monotonic. Rank-wise deltas need
+  historical and future periods with the same number of years; otherwise
+  `compute_indicator` raises an error.
+* **Physical bounds.** With `bounds=(lower, upper)`, the adjusted indicator is
+  clipped to a physical range, for example `(0, 360)` for a number of days per year
+  in a 360-day calendar. Use `None` for an open side.
+
+When an adjustment applies, the returned delta is recomputed from the final
+indicators, so it matches the returned values.
 
 ## Functionality
 
@@ -77,9 +100,10 @@ Main arguments:
 | `reference_data` / `model_data` | — | A `DataArray`, or a list/tuple of `DataArray`s for multi-variable indicators, passed to `indicator_func` in that order. Both need a `time` dimension. `model_data` must cover the historical and future periods. |
 | `delta_mode` | `'+'` | `'+'` for additive, `'*'` for multiplicative delta scaling. |
 | `freq` | `'YS'` | Resampling frequency passed to the indicator function. |
-| `aggregation` | `'mean'` | `'mean'` averages the indicator over time within each period. Use `None` when the indicator already returns one value per period, for example `xclim.indices.stats.frequency_analysis`. |
+| `aggregation` | `'mean'` | `'mean'` averages the indicator over time within each period. Use `None` when the indicator already returns one value per period. |
 | `correct_threshold` | `False` | Adjusts the model threshold to the quantile that the threshold has in the reference data. This matters for threshold indicators such as TX30 or CDD. |
 | `delta_factor_limit` | `None` | Upper limit on the multiplicative delta factor. It prevents unrealistic values where the historical indicator is close to zero. |
+| `bounds` | `None` | `(lower, upper)` physical bounds of the adjusted indicator, for example `(0, 360)` for a number of days. Use `None` for an open side. |
 | `delta_factor_percentage` | `True` | Report multiplicative deltas as % change instead of a factor. |
 | `short_name`, `long_name`, `units` | `None` | Metadata attached to the outputs. |
 | `compute` | `True` | Load the results into memory. Set it to `False` to keep dask arrays lazy. |
@@ -97,6 +121,7 @@ Ready-to-use indicator functions not available (or not in this form) in `xclim`:
 | `get_drought_dur(spi, threshold)` | Drought duration: number of time steps with SPI below the threshold |
 | `get_dtrx(tasmax, tasmin)` | Maximum daily temperature range |
 | `get_cooldd(tasmin, tas, tasmax, thresh)` | Cooling degree days (Spinoni et al., 2018) |
+| `get_return_levels(data, t, dist, method, mode)` | Return levels for the return periods `t` from an extreme value fit to the annual extremes. Under IDS it uses the rank-wise procedure described above. |
 
 ### `xids.utils`
 
@@ -119,11 +144,22 @@ Core dependencies are `xarray`, `dask` and `zarr`. `xclim` is needed for
 ## Examples
 
 These examples come from
-[`notebooks/demostration_different_indicators.ipynb`](notebooks/demostration_different_indicators.ipynb).
-They use ERA5 as the observational reference and a CMIP6 ensemble with several
-realizations as the model. The notebook covers more indicators: DTRx, RX1day,
-RX1day 20-yr return level, TX30, CDD, PRCPTOT, WPD, FWI90p and SPI12
+[`notebooks/demonstration_different_indicators.ipynb`](notebooks/demonstration_different_indicators.ipynb).
+They use ERA5 as the observational reference and a CMIP6 ensemble of 6 models
+as the model. The notebook covers more indicators: DTRx, RX1day,
+RX1day return levels, CDD, PRCPTOT, CoolDD, WPD, FWI90p and SPI12
 spells/severity.
+
+The notebook reads its input from `data/` (not included in the repository): for
+each variable (`tas`, `tasmax`, `tasmin`, `pr`, `wind`, `hurs`),
+`{var}_ref.zarr` (ERA5, 1951–1970), `{var}_hist.zarr` (raw CMIP6, 1951–1970) and
+`{var}_fut.zarr` (raw CMIP6, 1971–2010). To use your own data, provide files with
+the same layout or change the paths in the notebook.
+
+> **Note:** the "future" period (1971–2010) is a *pseudo-future*: an observed period
+> treated as future, as in the evaluation set-up of the IDS paper, so the adjusted
+> indicators can be checked against observations. The method is applied the same
+> way to real future scenarios.
 
 ### TXx (annual maximum of daily maximum temperature)
 
@@ -133,14 +169,16 @@ import xclim
 from xids import IndicatorDeltaScaling
 
 # --- 0. Input variables --------------------------------------------------
-# Observational reference (ERA5), dims: (time, lat, lon)
-tasmax_ref = tasmax_hist.sel(source='ref').isel(realization=0).drop_vars('realization')
+# Observational reference (ERA5) for the historical period, dims: (time, lat, lon)
+tasmax_ref = xr.open_zarr('data/tasmax_ref.zarr')['tasmax']
 
 # Raw model data (CMIP6), historical + future joined along time,
-# dims: (realization, time, lat, lon)
+# dims: (time, lat, lon, realization)
 tasmax_model = xr.concat(
-    [tasmax_hist.sel(source='simu'), tasmax_fut.sel(source='simu')], dim='time'
-).chunk({'time': -1})
+    [xr.open_zarr('data/tasmax_hist.zarr')['tasmax'],
+     xr.open_zarr('data/tasmax_fut.zarr')['tasmax']],
+    dim='time',
+)
 
 # --- Configure periods ---------------------------------------------------
 ids = IndicatorDeltaScaling(
@@ -173,67 +211,67 @@ txx_fut.plot(col='realization', row='period')     # bias-adjusted future TXx = t
 `txx_fut` has dimensions `(period, realization, lat, lon)`. Its spatial pattern
 comes from the observations and its change signal from each ensemble member.
 
-### CoolDD with threshold correction
+### TX30 with threshold correction
 
-Cooling degree days (CoolDD, Spinoni et al., 2018) are computed from `tasmin`,
-`tas` and `tasmax`, each compared with a 22.5 ºC threshold. Because the model is
-biased, a fixed 22.5 ºC does not mean the same thing in the model as in the
-observations, and a biased model can sit near the threshold where the observed
-climate does not (or the reverse).
+TX30 is the number of days per year with maximum temperature above 30 ºC
+(`xclim.indices.tx_days_above`). Because the model is biased, a fixed 30 ºC does
+not mean the same thing in the model as in the observations: a model that runs
+3 ºC too cold rarely exceeds 30 ºC where the observed climate often does, and its
+change signal is then underestimated.
 
-With `correct_threshold=True`, each threshold is replaced, at every grid point and
-for every realization, by the model value at the **same quantile** that 22.5 ºC
-has in the reference over the historical period. The reference indicator still
-uses the original 22.5 ºC. When `thresh` is a list, the thresholds are paired with
-the input variables by position.
+With `correct_threshold=True`, the threshold is replaced, at every grid point and
+for every realization, by the model value at the **same quantile** that 30 ºC has
+in the reference over the historical period. The reference indicator still uses the
+original 30 ºC. The number is read from the threshold string and the units are
+kept, so the input data must already be in those units.
+
+An additive delta can also push a number of days outside its possible range.
+`bounds=(0, 360)` clips the adjusted indicator to `[0, 360]` days (360-day calendar
+here).
 
 ```python
+import xclim
 from xids import IndicatorDeltaScaling, utils
-from xids.indicators import get_cooldd
 
 ids = IndicatorDeltaScaling(
     hist_period=['1951', '1970'],
     fut_period=[['1971', '1990'], ['1991', '2010']],
 )
 
-cooldd_ref, cooldd_hist, cooldd_fut, cooldd_delta = ids.compute_indicator(
-    indicator_func=get_cooldd,
-    reference_data=[tasmin_ref, tas_ref, tasmax_ref],        # same order as get_cooldd's arguments
-    model_data=[tasmin_model, tas_model, tasmax_model],
-    thresh=[22.5, 22.5, 22.5],                               # one threshold per variable
-    correct_threshold=True,                                  # adjust thresholds to the model climate
+tx30_ref, tx30_hist, tx30_fut, tx30_delta = ids.compute_indicator(
+    indicator_func=xclim.indices.tx_days_above,
+    reference_data=tasmax_ref,
+    model_data=tasmax_model,
+    thresh='30 degC',
+    correct_threshold=True,      # adjust the threshold to the model climate
     freq='YS',
     delta_mode='+',
-    compute=True,
-    short_name='cooldd',
-    long_name='Cooling Degree Days',
-    units='Degree Days',
+    bounds=(0, 360),             # a number of days per year
+    short_name='tx30',
+    long_name='Number of days above 30ºC',
+    units='days',
 )
 ```
 
 `compute_indicator` doesn't return the corrected thresholds. To see them, call
-`utils.correct_threshold` directly. For example, the corrected `tasmax` threshold
-for each realization:
+`utils.correct_threshold` directly:
 
 ```python
-thresh_tasmax_corr = utils.correct_threshold(
+tx30_thresh_corr = utils.correct_threshold(
     tasmax_model.sel(time=slice('1951', '1970')),
     tasmax_ref.sel(time=slice('1951', '1970')),
-    thresh=22.5,
-    delta_mode='+',
+    thresh='30 degC',
 )
-thresh_tasmax_corr.plot(col='realization', cmap='RdBu_r', center=22.5)
+tx30_thresh_corr.plot(col='realization', col_wrap=3, cmap='RdBu_r', center=30)
 ```
 
-In the corrected-threshold map, values above 22.5 ºC mark places where the model
-runs warm and values below 22.5 ºC places where it runs cold. The notebook also
-plots the difference between the corrected and uncorrected deltas.
+In the corrected-threshold map, values above 30 ºC mark places where the model runs
+warm and values below 30 ºC places where it runs cold.
 
-The same option works for single-threshold `xclim` indices, for example
-`xclim.indices.tx_days_above` with `thresh='30 degC'` (TX30) or
-`xclim.indices.maximum_consecutive_dry_days` with `thresh='1 mm/day'` (CDD). The
-number is read from the string and the units are kept, so the input data must
-already be in those units.
+The same option works for other threshold indicators, for example
+`xclim.indices.maximum_consecutive_dry_days` with `thresh='1 mm/day'` (CDD). For
+indicators with several input variables, `thresh` can be a list with one threshold
+per variable (see CoolDD below).
 
 ### Other variations shown in the notebook
 
@@ -248,16 +286,30 @@ ids.compute_indicator(xclim.indices.max_1day_precipitation_amount,
                       reference_data=pr_ref, model_data=pr_model,
                       delta_mode='*', delta_factor_percentage=True)
 
-# Indicator returning one value per period (20-yr return level): no time averaging
+# Return level for a single return period: xclim function, one value per period (no time averaging)
 ids.compute_indicator(xclim.indices.stats.frequency_analysis,
                       reference_data=pr_ref, model_data=pr_model,
                       mode='max', t=20, dist='gumbel_r', method='ML',
                       aggregation=None, delta_mode='*')
 
-# Cap unrealistic multiplicative factors (physical bounds)
+# Return levels for several return periods: use get_return_levels, which keeps them monotonic
+# (frequency_analysis with several return periods does not guarantee monotonic return levels)
+ids.compute_indicator(indicators.get_return_levels,
+                      reference_data=pr_ref, model_data=pr_model,
+                      t=[2, 5, 10, 20, 50, 100], mode='max', dist='gumbel_r', method='ML',
+                      delta_mode='*')
+
+# Cap unrealistic multiplicative factors
 ids.compute_indicator(indicators.get_windpowerdensity,
                       reference_data=wind_ref, model_data=wind_model,
                       delta_mode='*', delta_factor_limit=5)
+
+# Several thresholds, one per input variable, each corrected to the model climate (CoolDD)
+ids.compute_indicator(indicators.get_cooldd,
+                      reference_data=[tasmin_ref, tas_ref, tasmax_ref],
+                      model_data=[tasmin_model, tas_model, tasmax_model],
+                      thresh=[22.5, 22.5, 22.5], correct_threshold=True,
+                      delta_mode='+', bounds=(0, None))
 ```
 
 ## Authors

@@ -1,5 +1,9 @@
 # pixi environments
 .pixi/*
 !.pixi/config.toml
+notebooks/scratch.ipynb
 
 **.pyc
+
+# Tutorial sample data
+data/

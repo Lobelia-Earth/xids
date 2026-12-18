@@ -1,6 +1,8 @@
 import numpy as np
 import xarray as xr
 import xclim
+import xclim.indices.generic
+import xclim.indices.stats
 from typing import Callable, Union, List, Tuple, Dict, Any
 from xids import utils
 
@@ -25,6 +27,57 @@ def get_drought_dur(spi: xr.DataArray, threshold: float = -1, freq: str = 'YS') 
     # Check xclim.indices.generic.spell_length_statistics instead
     spi_drought = xr.where(spi < threshold, 1, 0).resample(time=freq).sum()
     return spi_drought
+
+def get_ranked_extremes(data: xr.DataArray, mode: str = 'max', freq: str = 'YS') -> xr.DataArray:
+    """Extremes per resampling period (e.g. annual maxima), sorted in ascending order along a new
+    'rank' dimension (1 = smallest)."""
+    extremes = xclim.indices.generic.select_resample_op(data, op=mode, freq=freq).chunk({'time': -1})
+    ranked = xr.apply_ufunc(
+        np.sort, extremes,
+        input_core_dims=[['time']], output_core_dims=[['rank']],
+        kwargs={'axis': -1}, dask='parallelized', output_dtypes=[extremes.dtype],
+        dask_gufunc_kwargs={'output_sizes': {'rank': extremes.sizes['time']}},
+    )
+    ranked = ranked.assign_coords(rank=np.arange(1, extremes.sizes['time'] + 1))
+    ranked.attrs = extremes.attrs
+    return ranked
+
+
+def fit_return_levels(ranked: xr.DataArray, t: Union[int, List[int]], dist: str = 'gumbel_r',
+                      method: str = 'ML', mode: str = 'max') -> xr.DataArray:
+    """Fit an extreme value distribution to a series of extremes along 'rank' and return the
+    return levels for the return periods `t`, along a 'return_period' dimension."""
+    params = xclim.indices.stats.fit(ranked.chunk({'rank': -1}), dist=dist, method=method, dim='rank')
+    t = np.atleast_1d(t)
+    q = 1 - 1 / t if mode == 'max' else 1 / t
+    return_levels = xclim.indices.stats.parametric_quantile(params, q=q, dist=dist)
+    return return_levels.rename({'quantile': 'return_period'}).assign_coords(return_period=t)
+
+
+def get_return_levels(data: xr.DataArray, t: Union[int, List[int]], dist: str = 'gumbel_r',
+                      method: str = 'ML', mode: str = 'max', freq: str = 'YS') -> xr.DataArray:
+    """Return levels for the return periods `t`, from an extreme value fit to the extremes of each
+    resampling period (e.g. annual maxima with mode='max', freq='YS').
+
+    Called directly, it returns the return levels. Within IDS (`compute_indicator`), it follows the
+    specific procedure for return levels (similar to Willems and Vrac, 2011), which keeps the adjusted
+    return levels monotonic across return periods:
+      1) extract the extremes of the reference and of the historical and future model runs,
+      2) rank each series,
+      3) compute rank-specific deltas on the model data,
+      4) apply them to the ranked reference extremes,
+      5) fit the extreme value distribution to the scaled series.
+    Steps 1-4 use `get_ranked_extremes` as the scaled quantity, step 5 `fit_return_levels`.
+    Rank-specific deltas require historical and future periods with the same number of years.
+    """
+    ranked = get_ranked_extremes(data, mode=mode, freq=freq)
+    return fit_return_levels(ranked, t=t, dist=dist, method=method, mode=mode)
+
+
+# IDS procedure for return levels (read by IndicatorDeltaScaling.compute_indicator):
+get_return_levels.ids_scaled_quantity = get_ranked_extremes   # deltas are computed and applied on this
+get_return_levels.ids_after_scaling = fit_return_levels       # post-scaling adjustment
+
 
 def get_dtrx(tasmax: xr.DataArray, tasmin: xr.DataArray, freq: str = '1YS') -> xr.DataArray:
     dtr = tasmax - tasmin
