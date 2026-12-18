@@ -18,6 +18,7 @@ import numpy as np
 import xarray as xr
 import xclim
 import xclim.indices.stats
+from lmoments3.distr import gev
 from typing import Callable, Union, List, Tuple, Dict, Any
 from xids import utils
 
@@ -43,10 +44,11 @@ def get_drought_dur(spi: xr.DataArray, threshold: float = -1, freq: str = 'YS') 
     spi_drought = xr.where(spi < threshold, 1, 0).resample(time=freq).sum()
     return spi_drought
 
-def get_return_levels(data: xr.DataArray, t: Union[int, List[int]], dist: str = 'gumbel_r',
-                      method: str = 'ML', mode: str = 'max', freq: str = 'YS') -> xr.DataArray:
+def get_return_levels(data: xr.DataArray, t: Union[int, List[int]], dist: Any = gev,
+                      method: str = 'PWM', mode: str = 'max', freq: str = 'YS') -> xr.DataArray:
     """Return levels for the return periods `t`, from an extreme value fit to the extremes of each
-    resampling period (e.g. annual maxima with mode='max', freq='YS').
+    resampling period (e.g. annual maxima with mode='max', freq='YS'). By default, a GEV distribution
+    fitted with L-moments (method='PWM', lmoments3 distribution), robust for short samples and fast.
 
     Within IDS, several return periods follow a specific procedure that keeps the adjusted return
     levels monotonic (see xids.procedures). Prefer it to xclim.indices.stats.frequency_analysis when

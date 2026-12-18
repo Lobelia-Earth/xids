@@ -186,7 +186,7 @@ Ready-to-use indicator functions not available (or not in this form) in `xclim`:
 | `get_drought_dur(spi, threshold)` | Drought duration: number of time steps with SPI below the threshold |
 | `get_dtrx(tasmax, tasmin)` | Maximum daily temperature range |
 | `get_cooldd(tasmin, tas, tasmax, thresh)` | Cooling degree days (Spinoni et al., 2018) |
-| `get_return_levels(data, t, dist, method, mode)` | Return levels for the return periods `t` from an extreme value fit to the annual extremes. Under IDS it uses the rank-wise procedure described above. |
+| `get_return_levels(data, t, dist, method, mode)` | Return levels for the return periods `t` from an extreme value fit to the annual extremes (by default GEV fitted with L-moments). Under IDS it uses the rank-wise procedure described above. |
 
 ### `xids.procedures`
 
@@ -397,17 +397,19 @@ ids.compute_indicator(xclim.indices.max_1day_precipitation_amount,
                       reference_data=pr_ref, model_data=pr_model,
                       delta_mode='*', delta_factor_percentage=True)
 
-# Return level for a single return period: xclim function, one value per period (no time averaging)
+# Return level for a single return period: xclim function, one value per period (no time averaging).
+# GEV fitted with L-moments (method='PWM'), robust for short samples and fast
+from lmoments3.distr import gev
 ids.compute_indicator(xclim.indices.stats.frequency_analysis,
                       reference_data=pr_ref, model_data=pr_model,
-                      mode='max', t=20, dist='gumbel_r', method='ML',
+                      mode='max', t=20, dist=gev, method='PWM',
                       aggregation=None, delta_mode='*')
 
 # Return levels for several return periods: use get_return_levels, which keeps them monotonic
 # (frequency_analysis with several return periods does not guarantee monotonic return levels)
 ids.compute_indicator(indicators.get_return_levels,
                       reference_data=pr_ref, model_data=pr_model,
-                      t=[2, 5, 10, 20, 50, 100], mode='max', dist='gumbel_r', method='ML',
+                      t=[2, 5, 10, 20, 50, 100], mode='max', dist=gev, method='PWM',
                       delta_mode='*')
 
 # Cap unrealistic multiplicative factors

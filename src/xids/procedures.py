@@ -15,11 +15,12 @@ follows the standard workflow. To add a specific procedure, write its building b
 add an entry to the table (or, from your own code: `procedures.IDS_PROCEDURES[my_func] = {...}`).
 """
 
-from typing import List, Union
+from typing import Any, List, Union
 
 import numpy as np
 import xarray as xr
 import xclim
+from lmoments3.distr import gev
 
 from xids import indicators
 
@@ -52,8 +53,8 @@ def rank_extremes(data: xr.DataArray, mode: str = 'max', freq: str = 'YS') -> xr
     return ranked
 
 
-def fit_return_levels(ranked: xr.DataArray, t: Union[int, List[int]], dist: str = 'gumbel_r',
-                      method: str = 'ML', mode: str = 'max') -> xr.DataArray:
+def fit_return_levels(ranked: xr.DataArray, t: Union[int, List[int]], dist: Any = gev,
+                      method: str = 'PWM', mode: str = 'max') -> xr.DataArray:
     """Fit an extreme value distribution to a series of extremes along 'rank' and return the
     return levels for the return periods `t`, along a 'return_period' dimension."""
     params = xclim.indices.stats.fit(ranked.chunk({'rank': -1}), dist=dist, method=method, dim='rank')
