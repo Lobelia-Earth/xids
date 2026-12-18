@@ -1,9 +1,13 @@
 [project]
 authors = [{ name = "susopeiz", email = "susopeiz@gmail.com" }, { name = "saschahofmann", email = "sascha.kelevra@gmail.com" }]
-dependencies = []
+dependencies = ["xarray", "dask", "zarr", "numpy"]
 name = "xids"
 requires-python = ">= 3.11"
 version = "0.1.0"
+
+[project.optional-dependencies]
+# Needed for xids.indicators and the tutorial notebook
+indicators = ["xclim", "lmoments3"]
 
 [build-system]
 build-backend = "hatchling.build"
@@ -18,22 +22,18 @@ xids = { path = ".", editable = true }
 
 [tool.pixi.tasks]
 
+# Conda users: environment.yml lists the same packages; keep both in sync.
 [tool.pixi.dependencies]
 xarray = ">=2026.4.0,<2027"
 zarr = ">=3.1.6,<4"
 dask = ">=2026.3.0,<2027"
 
 [tool.pixi.feature.dev.dependencies]
-xsdba = "*"
 jupyter = ">=1.1.1,<2"
 xclim = ">=0.60.0,<0.61"
-nc-time-axis = ">=1.4.1,<2"
 ruff = ">=0.15.11,<0.16"
 lmoments3 = ">=1.0.8,<2"
+matplotlib-base = ">=3.11.2,<4"
 
 [tool.pixi.environments]
 default = ["dev"]
-
-
-[dependency-groups]
-dev = ["ibicus>=1.2.0,<2"]

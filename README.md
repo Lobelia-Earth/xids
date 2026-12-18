@@ -130,16 +130,46 @@ Helper functions used by the core class: `slice_data`, `unchunk_time`,
 
 ## Installation
 
-The project uses [pixi](https://pixi.sh):
+Clone the repository first:
 
 ```bash
 git clone <repo-url> xids && cd xids
-pixi install          # creates the default environment (includes xclim, jupyter, …)
-pixi shell            # or use direnv with the provided .envrc
 ```
 
-Core dependencies are `xarray`, `dask` and `zarr`. `xclim` is needed for
-`xids.indicators` and for most of the examples.
+### With conda (recommended)
+
+[`environment.yml`](environment.yml) installs `xids` together with everything the
+tutorial notebook needs (`xclim`, `jupyter`, `matplotlib`, …):
+
+```bash
+conda env create -f environment.yml   # create the "xids" environment (only once)
+conda activate xids                    # activate it (in every new terminal)
+jupyter lab                            # open notebooks/demonstration_different_indicators.ipynb
+```
+
+`xids` is installed in editable mode, so changes to the code in `src/` are picked up
+without reinstalling. If `environment.yml` changes (for example after a `git pull`),
+update the environment with `conda env update -f environment.yml`. `mamba` works with
+the same commands.
+
+### With pip
+
+Inside an existing environment:
+
+```bash
+pip install -e .                # core: xarray, dask, zarr, numpy
+pip install -e ".[indicators]"  # also xclim and lmoments3, needed for xids.indicators
+```
+
+### With pixi (development)
+
+[pixi](https://pixi.sh) installs the exact package versions recorded in `pixi.lock`,
+the environment used to develop and test the package:
+
+```bash
+pixi install          # create the environment
+pixi shell            # activate it (or use direnv with the provided .envrc)
+```
 
 ## Examples
 

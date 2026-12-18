@@ -1,0 +1,26 @@
+# Conda environment for xids: the package plus what the tutorial notebook needs.
+#
+#   conda env create -f environment.yml    # create the environment (once), from the repository root
+#   conda activate xids                     # activate it in every new terminal
+#   conda env update -f environment.yml    # update it after this file changes
+#
+# Keep in sync with the dependencies in pyproject.toml.
+name: xids
+channels:
+  - conda-forge
+dependencies:
+  - python>=3.11
+  # core
+  - xarray
+  - dask
+  - zarr
+  - numpy
+  # indicators (xids.indicators) and the tutorial notebook
+  - xclim>=0.60
+  - lmoments3
+  - matplotlib-base
+  - jupyter
+  # xids itself, installed in editable mode from this folder
+  - pip
+  - pip:
+      - -e .
