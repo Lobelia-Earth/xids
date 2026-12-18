@@ -4,6 +4,9 @@
 **Indicator Delta Scaling (IDS)** method. IDS bias-corrects climate indicators
 computed from climate model projections, such as CMIP6.
 
+The method is described in
+[Peña-Izquierdo et al. (2026)](https://egusphere.copernicus.org/preprints/2026/egusphere-2026-5966/).
+
 ## Goal
 
 Raw climate model outputs are biased compared with observations. The usual fix is

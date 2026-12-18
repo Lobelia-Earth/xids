@@ -7,7 +7,7 @@ version = "0.1.0"
 
 [project.optional-dependencies]
 # Needed for xids.indicators and the tutorial notebook
-indicators = ["xclim", "lmoments3"]
+indicators = ["xclim>=0.60,<0.61", "lmoments3"]
 
 [build-system]
 build-backend = "hatchling.build"

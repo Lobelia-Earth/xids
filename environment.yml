@@ -16,7 +16,7 @@ dependencies:
   - zarr
   - numpy
   # indicators (xids.indicators) and the tutorial notebook
-  - xclim>=0.60
+  - xclim>=0.60,<0.61   # the code uses the xclim 0.60 API (xclim 1.0 reorganised it)
   - lmoments3
   - matplotlib-base
   - jupyter
