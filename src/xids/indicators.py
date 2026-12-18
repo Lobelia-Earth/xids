@@ -1,3 +1,19 @@
+"""Ready-to-use climate indicators for IDS that are not available (or not in this form) in xclim.
+
+Any function can be used as an indicator in `IndicatorDeltaScaling.compute_indicator`, so this module
+only collects indicators that are generally useful. To add one, write a function that:
+
+* takes the input variable(s) as positional arguments (in the order passed as `reference_data` and
+  `model_data`), plus a `freq` keyword with the resampling frequency (e.g. 'YS');
+* returns a DataArray with one value per resampling period along 'time' (averaged within each IDS
+  period by `compute_indicator`), or one value per period if used with `aggregation=None`;
+* only computes the indicator: no IDS logic here.
+
+Most indicators follow the standard IDS workflow. If the methodology defines a specific procedure for
+an indicator (e.g. `get_return_levels`), add it to `IDS_PROCEDURES` in procedures.py
+(`xids.procedures`); the indicator function itself stays here.
+"""
+
 import numpy as np
 import xarray as xr
 import xclim
