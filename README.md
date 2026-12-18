@@ -29,6 +29,60 @@ The result keeps the observed climatology and adds the change projected by the
 model. The package works with any indicator function: an `xclim` index, an
 `xclim` indicator, or your own function.
 
+## Quick example: TX30
+
+The number of days per year with maximum temperature above 30 ºC, from ERA5 as the
+observational reference and a CMIP6 ensemble as the model (the
+[tutorial data](#examples)):
+
+```python
+import xarray as xr
+import xclim
+from xids import IndicatorDeltaScaling
+
+# Observations (ERA5) for the historical period, raw model (CMIP6) for the historical + future periods
+tasmax_ref = xr.open_zarr('data/tasmax_ref.zarr')['tasmax']
+tasmax_model = xr.concat([xr.open_zarr('data/tasmax_hist.zarr')['tasmax'],
+                          xr.open_zarr('data/tasmax_fut.zarr')['tasmax']], dim='time')
+
+ids = IndicatorDeltaScaling(hist_period=['1951', '1970'],
+                            fut_period=[['1971', '1990'], ['1991', '2010']])
+
+tx30_ref, tx30_hist, tx30_fut, tx30_delta = ids.compute_indicator(
+    indicator_func=xclim.indices.tx_days_above,   # any xclim index or your own function
+    reference_data=tasmax_ref,
+    model_data=tasmax_model,
+    thresh='30 degC',
+    correct_threshold=True,   # adapt the 30 ºC threshold to each model's climate
+    freq='YS',                # annual counts, averaged within each period
+    delta_mode='+',           # additive change: TX30_ref + (TX30_model,fut - TX30_model,hist)
+    bounds=(0, 360),          # a number of days per year (360-day calendar)
+)
+
+tx30_fut.plot(col='realization', row='period')    # bias-adjusted TX30 per model and future period
+```
+
+* `tx30_ref`: observed TX30 for the historical period (the baseline).
+* `tx30_delta`: change projected by each model for each future period.
+* `tx30_fut`: bias-adjusted future TX30, `tx30_ref + tx30_delta`, with dimensions
+  `(period, realization, lat, lon)`: the observed climatology plus each model's change.
+
+Two options matter for TX30:
+
+* **Threshold correction** (`correct_threshold=True`). Because the model is biased, a
+  fixed 30 ºC does not mean the same in the model as in the observations: a model that
+  runs 3 ºC too cold rarely exceeds 30 ºC where the observed climate often does, and
+  its change signal is underestimated. The model threshold is replaced, at every grid
+  point and for every model, by the model value at the **same quantile** that 30 ºC
+  has in the observations over the historical period. The observed indicator still
+  uses 30 ºC. To see the corrected thresholds, call `xids.utils.correct_threshold`
+  directly.
+* **Physical bounds** (`bounds=(0, 360)`). An additive delta could push a number of
+  days below 0 or above the days in the year; the adjusted indicator is clipped to
+  that range.
+
+The other options are explained in [Method](#method).
+
 ## Method
 
 ![Indicator Delta Scaling workflow](docs/ids_workflow.png)
@@ -213,7 +267,7 @@ These examples come from
 [`notebooks/demonstration_different_indicators.ipynb`](notebooks/demonstration_different_indicators.ipynb).
 They use ERA5 as the observational reference and a CMIP6 ensemble of 6 models
 as the model. The notebook covers more indicators: DTRx, RX1day,
-RX1day return levels, CDD, PRCPTOT, CoolDD, WPD, FWI90p and SPI12
+RX1day return levels, CDD, PRCPTOT, CoolDD, WPD and SPI12
 spells/severity.
 
 The notebook reads its input from `data/` (not included in the repository): for
@@ -277,67 +331,51 @@ txx_fut.plot(col='realization', row='period')     # bias-adjusted future TXx = t
 `txx_fut` has dimensions `(period, realization, lat, lon)`. Its spatial pattern
 comes from the observations and its change signal from each ensemble member.
 
-### TX30 with threshold correction
+### FWI90p: IDS on a derived variable
 
-TX30 is the number of days per year with maximum temperature above 30 ºC
-(`xclim.indices.tx_days_above`). Because the model is biased, a fixed 30 ºC does
-not mean the same thing in the model as in the observations: a model that runs
-3 ºC too cold rarely exceeds 30 ºC where the observed climate often does, and its
-change signal is then underestimated.
-
-With `correct_threshold=True`, the threshold is replaced, at every grid point and
-for every realization, by the model value at the **same quantile** that 30 ºC has
-in the reference over the historical period. The reference indicator still uses the
-original 30 ºC. The number is read from the threshold string and the units are
-kept, so the input data must already be in those units.
-
-An additive delta can also push a number of days outside its possible range.
-`bounds=(0, 360)` clips the adjusted indicator to `[0, 360]` days (360-day calendar
-here).
+FWI90p is the annual 90th percentile of the daily Canadian Fire Weather Index (FWI).
+The FWI is not a model output: it is first computed day by day from `tas`, `pr`,
+`wind` and `hurs`, separately for the observations and for the model. IDS is then
+applied to its annual 90th percentile (`xids.indicators.get_percentile_value`). FWI
+has no natural zero for ratios, so the delta is additive.
 
 ```python
+import xarray as xr
 import xclim
-from xids import IndicatorDeltaScaling, utils
+from xids import IndicatorDeltaScaling, indicators
 
-ids = IndicatorDeltaScaling(
-    hist_period=['1951', '1970'],
-    fut_period=[['1971', '1990'], ['1991', '2010']],
-)
+def load_inputs(variable):
+    ref = xr.open_zarr(f'data/{variable}_ref.zarr')[variable]
+    model = xr.concat([xr.open_zarr(f'data/{variable}_hist.zarr')[variable],
+                       xr.open_zarr(f'data/{variable}_fut.zarr')[variable]], dim='time')
+    return ref, model.chunk({'time': -1})   # FWI needs the whole time series in one chunk
 
-tx30_ref, tx30_hist, tx30_fut, tx30_delta = ids.compute_indicator(
-    indicator_func=xclim.indices.tx_days_above,
-    reference_data=tasmax_ref,
-    model_data=tasmax_model,
-    thresh='30 degC',
-    correct_threshold=True,      # adjust the threshold to the model climate
+tas_ref, tas_model = load_inputs('tas')
+pr_ref, pr_model = load_inputs('pr')
+wind_ref, wind_model = load_inputs('wind')
+hurs_ref, hurs_model = load_inputs('hurs')
+
+# Daily FWI from the observations and from the raw model (the FWI is the last output)
+fwi_ref = xclim.indices.fire.cffwis_indices(tas_ref, pr_ref, wind_ref, hurs_ref, lat=tas_ref.lat)[-1]
+fwi_model = xclim.indices.fire.cffwis_indices(tas_model, pr_model, wind_model, hurs_model, lat=tas_model.lat)[-1]
+
+ids = IndicatorDeltaScaling(hist_period=['1951', '1970'],
+                            fut_period=[['1971', '1990'], ['1991', '2010']])
+
+fwi90p_ref, fwi90p_hist, fwi90p_fut, fwi90p_delta = ids.compute_indicator(
+    indicator_func=indicators.get_percentile_value,
+    reference_data=fwi_ref,
+    model_data=fwi_model,
+    quantile=0.9,             # passed on to get_percentile_value
     freq='YS',
     delta_mode='+',
-    bounds=(0, 360),             # a number of days per year
-    short_name='tx30',
-    long_name='Number of days above 30ºC',
-    units='days',
+    short_name='FWI90p',
+    long_name='Annual 90th percentile of the Fire Weather Index',
 )
+
+fwi90p_ref.squeeze().plot()                       # observed FWI90p (1951-1970)
+fwi90p_fut.plot(col='realization', row='period')  # bias-adjusted FWI90p per model and future period
 ```
-
-`compute_indicator` doesn't return the corrected thresholds. To see them, call
-`utils.correct_threshold` directly:
-
-```python
-tx30_thresh_corr = utils.correct_threshold(
-    tasmax_model.sel(time=slice('1951', '1970')),
-    tasmax_ref.sel(time=slice('1951', '1970')),
-    thresh='30 degC',
-)
-tx30_thresh_corr.plot(col='realization', col_wrap=3, cmap='RdBu_r', center=30)
-```
-
-In the corrected-threshold map, values above 30 ºC mark places where the model runs
-warm and values below 30 ºC places where it runs cold.
-
-The same option works for other threshold indicators, for example
-`xclim.indices.maximum_consecutive_dry_days` with `thresh='1 mm/day'` (CDD). For
-indicators with several input variables, `thresh` can be a list with one threshold
-per variable (see CoolDD below).
 
 ### Other variations shown in the notebook
 
